@@ -10,6 +10,7 @@ on:
 
 jobs:
   test:
+    name: Unit tests
     runs-on: ubuntu-latest
 
     steps:
@@ -27,5 +28,52 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Syntax check
+        run: python -m compileall -q app.py utils.py ids tests scripts
+
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
+
+  docker:
+    name: Docker build and smoke test
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate compose.yaml
+        run: docker compose config --quiet
+
+      - name: Build Docker image
+        run: docker compose build
+
+      - name: Start container
+        run: docker compose up -d
+
+      - name: Wait for the API to respond
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS http://localhost:5000/api/health; then
+              echo; echo "API is up"; exit 0
+            fi
+            sleep 3
+          done
+          echo "API did not start in time"; docker compose logs; exit 1
+
+      - name: Smoke test a prediction
+        run: |
+          curl -fsS -X POST http://localhost:5000/api/predict \
+            -H "Content-Type: application/json" \
+            -d '{"features": {"Flow Duration": 45}}'
+          echo
+          curl -fsS -o /dev/null http://localhost:5000/ && echo "Dashboard page OK"
+
+      - name: Show container status
+        if: always()
+        run: docker compose ps
+
+      - name: Stop container
+        if: always()
+        run: docker compose down
