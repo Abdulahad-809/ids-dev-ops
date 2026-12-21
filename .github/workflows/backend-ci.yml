@@ -1,0 +1,72 @@
+name: Backend CI (PHP)
+
+# Pipeline 1: runs ONLY when the PHP backend changes.
+on:
+  push:
+    branches: [main, develop, "feature/**"]
+    paths: ["backend-php/**", ".github/workflows/backend-ci.yml"]
+  pull_request:
+    branches: [main, develop]
+    paths: ["backend-php/**", ".github/workflows/backend-ci.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: backend-php
+
+jobs:
+  php:
+    name: Lint, static analysis & PHPUnit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: pdo_sqlite, curl, mbstring
+          coverage: none
+          tools: composer:v2
+
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.composer/cache/files
+          key: composer-${{ hashFiles('backend-php/composer.lock') }}
+
+      - name: Validate composer.json
+        run: composer validate --strict --no-check-publish
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Syntax check (php -l)
+        run: composer lint
+
+      - name: Static analysis (PHPStan level 6)
+        run: composer analyse
+
+      - name: Unit & API tests (PHPUnit)
+        run: vendor/bin/phpunit --log-junit build/junit.xml
+
+      - name: Package production build
+        run: |
+          composer install --no-dev --no-interaction --no-progress --prefer-dist --optimize-autoloader
+          tar -czf build/backend-php.tar.gz src public vendor composer.json composer.lock
+
+      - name: Archive build artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-php-${{ github.sha }}
+          path: |
+            backend-php/build/backend-php.tar.gz
+            backend-php/build/junit.xml
+          if-no-files-found: ignore

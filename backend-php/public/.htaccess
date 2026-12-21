@@ -1,0 +1,5 @@
+RewriteEngine On
+# Keep the Authorization header (Bearer tokens) visible to PHP.
+SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ index.php [QSA,L]

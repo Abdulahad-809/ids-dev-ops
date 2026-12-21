@@ -1,0 +1,33 @@
+{
+    "name": "sentinel-ids/backend-php",
+    "description": "Sentinel IDS core API: users, detection records, CSV analysis and orchestration of the ML inference service.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.2",
+        "ext-curl": "*",
+        "ext-json": "*",
+        "ext-pdo": "*",
+        "ext-pdo_sqlite": "*"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.5",
+        "phpstan/phpstan": "^2.1"
+    },
+    "autoload": {
+        "psr-4": { "Sentinel\\": "src/" }
+    },
+    "autoload-dev": {
+        "psr-4": { "Sentinel\\Tests\\": "tests/" }
+    },
+    "scripts": {
+        "lint": "find src public tests -name '*.php' -print0 | xargs -0 -n1 php -l",
+        "analyse": "phpstan analyse --no-progress --memory-limit=512M",
+        "test": "phpunit"
+    },
+    "config": {
+        "sort-packages": true,
+        "platform": { "php": "8.3.0" },
+        "optimize-autoloader": true
+    }
+}

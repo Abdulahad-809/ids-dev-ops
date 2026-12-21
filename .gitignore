@@ -1,36 +1,41 @@
-# Python cache
+# Python
 __pycache__/
 *.py[cod]
-
-# Virtual environments
 .venv/
 venv/
 env/
 
-# Secrets and local settings
+# Node / Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+# PHP
+vendor/
+.phpunit.cache/
+.phpunit.result.cache
+
+# Secrets and local settings (.env.example IS committed)
 .env
+.env.local
 *.token
+*.pem
 secrets.json
 
-# Editor and operating-system files
+# Editors / OS
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
-
-# Temporary notebook checkpoints
-.ipynb_checkpoints/
-
-# Temporary logs
-*.log
-
-# The CICIDS 2017 dataset is large (~170 MB); download it instead of committing it
-dataset/
-*.zip
-combine.csv
-
-# Local Claude Code preview config
 .claude/
 
-# GitHub Pages build output (built in CI)
-site/
+# Notebooks
+.ipynb_checkpoints/
+
+# Logs
+*.log
+
+# Full CICIDS 2017 download (>100 MB); commit only the subsets in dataset/
+combine.csv
+*.zip

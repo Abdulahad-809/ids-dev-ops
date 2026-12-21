@@ -1,144 +1,229 @@
-# Sentinel IDS: Intrusion Detection on CICIDS 2017
+# Sentinel IDS: Multi-Technology DevOps Capstone
 
-A machine-learning network intrusion detection system with a web dashboard and REST API.
-The model is trained on the **CICIDS 2017** dataset published by the Canadian Institute for
-Cybersecurity (University of New Brunswick). It classifies network flows as **BENIGN** or **ATTACK**.
+Machine-learning network intrusion detection on **CICIDS 2017**, delivered as a three-tier containerised
+system: **Next.js** frontend → **PHP 8.3** REST API → **Python/Flask** ML inference service. It ships with
+decoupled CI pipelines, a combined E2E quality gate, Docker Compose, AWS EC2 deployment and Ansible
+configuration management.
 
-## Project Description
-The notebook loads CICIDS 2017, cleans it, merges every attack type into a single binary
-label and trains two classifiers. The better model (by F1) is saved as a `.pkl` file.
-A Flask backend serves that model, and a browser frontend lets you:
+[![Backend CI (PHP)](https://github.com/Abdulahad-809/ids-dev-ops/actions/workflows/backend-ci.yml/badge.svg)](https://github.com/Abdulahad-809/ids-dev-ops/actions/workflows/backend-ci.yml)
+[![Frontend CI (Next.js)](https://github.com/Abdulahad-809/ids-dev-ops/actions/workflows/frontend-ci.yml/badge.svg)](https://github.com/Abdulahad-809/ids-dev-ops/actions/workflows/frontend-ci.yml)
+[![Integration & E2E](https://github.com/Abdulahad-809/ids-dev-ops/actions/workflows/integration-e2e.yml/badge.svg)](https://github.com/Abdulahad-809/ids-dev-ops/actions/workflows/integration-e2e.yml)
 
-- analyse a single flow, typing feature values or loading an example (DNS, HTTPS, DoS Hulk, DDoS, port scan)
-- upload a CICFlowMeter / CICIDS CSV for batch detection, with accuracy, precision, recall, F1 and a confusion matrix when a `Label` column is present
-- see model details, notebook test results and feature importances
-- follow live detection statistics and a recent-activity log
+---
 
-## Dataset
-- Source: [CICIDS 2017 on Kaggle (sweety18/cicids2017-full-dataset)](https://www.kaggle.com/datasets/sweety18/cicids2017-full-dataset)
-- Original: <https://www.unb.ca/cic/datasets/ids-2017.html>
+## 1. Research contribution & dataset
 
-The dataset (~170 MB) is **not** stored in this repository. The notebook downloads it with `kagglehub`.
+**Problem.** Signature-based intrusion detection misses new attack variants. This project learns to tell
+benign from malicious network flows using statistical flow features, then serves that model in a
+production-style web system.
 
-After cleaning: 2,212,030 flows, 78 features (75.6% benign, 24.4% attack).
-Attack classes: DoS Hulk, PortScan, DDoS, DoS GoldenEye, DoS slowloris, DoS Slowhttptest, Bot, Infiltration, Heartbleed.
+**Baseline paper.** I. Sharafaldin, A. H. Lashkari, A. A. Ghorbani, "Toward Generating a New Intrusion
+Detection Dataset and Intrusion Traffic Characterization," *ICISSP 2018*, pp. 108–116 (Canadian Institute for Cybersecurity).
 
-## Preprocessing (from the notebook)
-1. Strip spaces from column names
-2. Replace ±inf with NaN and drop rows with missing values
-3. `Label` → `Target` (BENIGN = 0, any attack = 1)
-4. Convert `Destination Port` to numeric, then **drop it** as a shortcut feature
-5. 80/20 stratified train/test split (`random_state=42`)
+**Contribution.** Binary attack detection (all 9 attack classes merged into *ATTACK*). `Destination Port` is
+removed as a shortcut feature, and a deliberately shallow Random Forest (20 trees, depth 4) is chosen for
+fast, explainable inference, then deployed behind a PHP API with per-user detection records and CSV batch evaluation.
 
-The web app repeats steps 1, 2 and 4 on every input so it matches training.
+**Dataset.** CICIDS 2017: 2,212,030 cleaned flows, 77 model features, 75.6% benign / 24.4% attack.
+See [dataset/README.md](dataset/README.md) for the source, class distribution, preprocessing and data dictionary.
+The full data is >100 MB, so the repo holds a documented sample (`dataset/sample_flows.csv`) and a script for a real stratified subset (`dataset/make_subset.py`).
 
-## Algorithms
-- Logistic Regression (`max_iter=500`, on standardised features)
-- Random Forest (`n_estimators=20`, `max_depth=4`, raw features), **deployed**
+**Results** (test set: 442,406 flows, 80/20 stratified split, `random_state=42`; from [the notebook](notebooks/Intrusion_Detection_System.ipynb)):
 
-## Results
-Test set: 442,406 flows. Results are also saved in [output/model_results.csv](output/model_results.csv).
+| Model | Accuracy | Precision | Recall | F1-score |
+|---|---|---|---|---|
+| Logistic Regression (baseline) | 0.9230 | 0.8429 | 0.8417 | 0.8423 |
+| **Random Forest (deployed)** | **0.9566** | **0.9918** | **0.8292** | **0.9033** |
 
-| Model | Accuracy | Precision | Recall | F1-score | Experiment |
-|---|---|---|---|---|---|
-| Logistic Regression | 0.9230 | 0.8429 | 0.8417 | 0.8423 | Baseline |
-| Random Forest | 0.9566 | 0.9918 | 0.8292 | 0.9033 | Baseline (deployed) |
+---
 
-## Project Files
+## 2. Multi-technology architecture
+
 ```
-├── app.py                         Flask app: web UI + REST API
-├── utils.py                       Small tested helpers (cleaning, labels, metrics, risk)
-├── ids/
-│   ├── model.py                   Model loading, preprocessing, prediction
-│   ├── export.py                  Exports the forest to JSON for the browser
-│   └── samples.py                 Example flows for the dashboard
-├── model/cicids_intrusion_model.pkl   Trained Random Forest from the notebook
-├── notebooks/Intrusion_Detection_System.ipynb   Training notebook (Colab)
-├── templates/index.html           Dashboard page
-├── static/                        CSS, JS, sample_flows.csv
-├── scripts/make_sample_csv.py     Regenerates static/sample_flows.csv
-├── scripts/build_pages.py         Builds the static GitHub Pages site into site/
-├── output/model_results.csv       Recorded model metrics
-├── tests/                         unittest suite (utils + API)
-└── .github/workflows/
-    ├── python-test.yml            CI: unit tests on push / PR
-    └── deploy-pages.yml           CD: publish frontend to GitHub Pages after CI passes
+                         ┌──────────────── Docker bridge network: sentinel-net ────────────────┐
+ Browser ──HTTP :80────► │ frontend      Next.js 14 static build on nginx                       │
+    │                    │                                                                     │
+    └──REST+CORS :8080─► │ backend-php   PHP 8.3 + Apache (Composer, PHPUnit, PHPStan)          │
+                         │   • users, login, bearer-token sessions                             │
+                         │   • detection records (SQLite volume): list / details / delete      │
+                         │   • CSV parsing & validation, metrics, risk levels, orchestration   │
+                         │        │ HTTP JSON (internal only)                                  │
+                         │        ▼                                                            │
+                         │ ml-service    Python 3.12 Flask + gunicorn, scikit-learn RF (.pkl)  │
+                         │   • /predict /model /features /samples  (port 5000, NOT published)  │
+                         └─────────────────────────────────────────────────────────────────────┘
 ```
 
-## How to Run
-1. Install Python 3.10 or newer.
-2. Create a virtual environment and install the packages:
-   ```bash
-   python -m venv .venv
-   .venv\Scripts\activate        # Windows  (macOS/Linux: source .venv/bin/activate)
-   pip install -r requirements.txt
-   ```
-3. Start the server:
-   ```bash
-   python app.py
-   ```
-4. Open <http://127.0.0.1:5000>.
-
-`scikit-learn` is pinned to 1.6.1, the version the model loads with without warnings.
-
-## REST API
-| Method | Endpoint | Description |
+| Tier | Folder | Responsibility |
 |---|---|---|
-| GET | `/api/health` | Service and model status |
-| GET | `/api/model` | Model info, notebook results, feature importances |
-| GET | `/api/features` | The 77 input feature names |
-| GET | `/api/samples` | Example flows |
-| POST | `/api/predict` | `{"features": {...}}` for one flow or `{"flows": [...]}` for several. Missing features count as 0 unless `"strict": true` |
-| POST | `/api/predict/csv` | Multipart upload, field `file` |
-| GET / DELETE | `/api/history` | Session statistics and recent detections |
+| Frontend | [frontend/](frontend/) | Next.js + TypeScript UI: sign-in/registration, single-flow analysis, CSV batch upload, records history with details, model info. Calls the PHP API from the browser (cross-origin → CORS). |
+| **Core backend** | [backend-php/](backend-php/) | All application logic: user accounts, token sessions, detection records (CRUD), CSV validation (trimmed headers, `inf`/missing → invalid, `Destination Port` ignored), accuracy/precision/recall/F1/confusion matrix, risk levels, CORS, and orchestration of the ML service. |
+| Research engine | [ml-service/](ml-service/) | Loads the trained Random Forest and returns attack probabilities. No users, no storage. |
 
-Example:
+### PHP REST API
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| GET | `/api/health` | – | PHP status + ML service reachability |
+| POST | `/api/auth/register` | – | `{name, email, password}` → `{token, user}` |
+| POST | `/api/auth/login` | – | `{email, password}` → `{token, user}` |
+| GET | `/api/auth/me` | ✔ | Current user |
+| POST | `/api/auth/logout` | ✔ | Revoke the token |
+| GET | `/api/model` · `/api/features` · `/api/samples` | – | Model info, the 77 features, example flows |
+| POST | `/api/detections` | ✔ | `{features: {...}, label}`: analyse one flow, store a record |
+| POST | `/api/detections/batch` | ✔ | multipart `file` (CSV): analyse every flow, store a record with summary + metrics |
+| GET | `/api/detections?page=&per_page=&prediction=` | ✔ | List the user's records |
+| GET / DELETE | `/api/detections/{id}` | ✔ | Record details / delete |
+| GET | `/api/stats` | ✔ | User totals (flows, attacks, attack rate) |
+
+Auth uses `Authorization: Bearer <token>`. Tokens are random 256-bit values stored as SHA-256 hashes, and passwords are stored with `password_hash`.
+
+---
+
+## 3. Running it
+
+### Option A: Docker Compose (whole stack, one command)
+Requires Docker Desktop (Windows/macOS) or Docker Engine + Compose plugin (Linux).
 ```bash
-curl -X POST http://127.0.0.1:5000/api/predict -H "Content-Type: application/json" -d "{\"features\": {\"Flow Duration\": 45, \"Total Fwd Packets\": 1, \"Total Backward Packets\": 1, \"Bwd Packet Length Max\": 6}}"
+cp .env.example .env
+docker compose up -d --build
+docker compose ps
 ```
+- Frontend: <http://localhost>
+- PHP API: <http://localhost:8080/api/health>
+- Create an account on the sign-in page, then use the dashboard.
 
-Response:
-```json
-{"row": 0, "prediction": "ATTACK", "attack_probability": 0.5047, "confidence": 0.5047, "risk": "High"}
-```
-With only four features filled in, the model is close to 50/50. Send all 77 features for reliable results.
+Stop it with `docker compose down` (add `-v` to also delete the SQLite volume).
 
-## Tests and CI
+Images get semantic tags from `APP_VERSION` and `:latest`: `sentinel-ids/frontend:1.0.0`, `sentinel-ids/backend-php:1.0.0`, `sentinel-ids/ml-service:1.0.0`.
+
+| `.env` variable | Default | Meaning |
+|---|---|---|
+| `APP_VERSION` | `1.0.0` | Image tag |
+| `FRONTEND_PORT` / `BACKEND_PORT` | `80` / `8080` | Host ports |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost,http://127.0.0.1` | Origins allowed to call the API (`*` = any) |
+| `NEXT_PUBLIC_API_URL` | empty | Fixed API URL baked into the UI. Leave it empty to use *same host*:8080 |
+| `TOKEN_TTL_HOURS` | `24` | Session length |
+| `ML_WORKERS` | `2` | gunicorn workers |
+
+### Option B: run each service locally (development)
 ```bash
-python -m unittest discover -s tests -v
+# 1. ML service (Python 3.12)       -> http://127.0.0.1:5000
+cd ml-service && python -m venv .venv && .venv\Scripts\activate && pip install -r requirements.txt && python app.py
+# 2. PHP API (PHP 8.3 + Composer)   -> http://127.0.0.1:8080
+cd backend-php && composer install && set ML_SERVICE_URL=http://127.0.0.1:5000 && set DB_PATH=data/dev.sqlite && php -S 127.0.0.1:8080 -t public public/index.php
+# 3. Frontend (Node 20)             -> http://localhost:3000
+cd frontend && npm install && npm run dev
 ```
-GitHub Actions runs the same command on every push and pull request to `main`. It does not retrain the model.
+(On macOS/Linux use `source .venv/bin/activate` and `export VAR=value`.) For local dev, add `http://localhost:3000` to `CORS_ALLOWED_ORIGINS`.
 
-## Live demo on GitHub Pages (CD)
-**<https://abdulahad-809.github.io/ids-dev-ops/>**
-
-GitHub Pages only hosts static files and cannot run Flask. For the Pages version,
-`scripts/build_pages.py` exports the Random Forest's 20 trees to `static/model.json`,
-and `static/js/engine.js` runs them in the browser. Single-flow analysis, CSV upload and metrics
-all work with no server. `tests/test_export.py` checks that the exported model gives exactly
-the same probabilities as the `.pkl`.
-
-Pipeline:
-```
-push to main ──► Python CI (python-test.yml: unit tests)
-                     │ passed
-                     ▼
-               Deploy to GitHub Pages (deploy-pages.yml: build site/ ──► publish)
-```
-If the tests fail, nothing is deployed. To preview the Pages build locally:
+### Tests
 ```bash
-python scripts/build_pages.py
-python -m http.server 8000 -d site
+cd backend-php && composer lint && composer analyse && composer test     # PHP: php -l, PHPStan, PHPUnit
+cd frontend && npm run lint && npm run typecheck && npm test && npm run build
+cd ml-service && python -m unittest discover -s tests -v
+docker compose up -d --build && bash tests/e2e/run.sh                     # full-stack E2E
 ```
 
-One-time setup: in the repository, go to **Settings → Pages → Build and deployment → Source** and choose **GitHub Actions**.
+### Pushing changes
+`push.ps1` commits everything and pushes the current branch in one step:
+```powershell
+.\push.ps1 "Describe your change"
+```
+
+---
+
+## 4. CI/CD pipelines
+
+| # | Workflow | Triggers | What it does |
+|---|---|---|---|
+| 1 | [backend-ci.yml](.github/workflows/backend-ci.yml) | changes in `backend-php/**` only | PHP 8.3 → `composer validate` → `composer install` → `php -l` → PHPStan (level 6) → PHPUnit → archives the production tarball and JUnit report |
+| 2 | [frontend-ci.yml](.github/workflows/frontend-ci.yml) | changes in `frontend/**` only | Node 20 → `npm ci` → ESLint → TypeScript → Vitest → `next build` → archives the bundle |
+| 3 | [integration-e2e.yml](.github/workflows/integration-e2e.yml) | every push / PR to `main`, `develop` | ML unit tests → `docker compose up --build --wait` (all 3 services) → [E2E suite](tests/e2e/run.sh) → Ansible playbook twice (second run must report `changed=0`) → **deploy to EC2 only if all passed** (push to `main`) |
+
+**Failure isolation.** Pipelines 1 and 2 are path-filtered and independent: a broken PHP test fails only
+*Backend CI*, and *Frontend CI* is neither triggered nor marked failed. Pipeline 3 is the combined gate, so
+deployment needs a green E2E run.
+
+**E2E coverage** (`tests/e2e/run.sh`, curl + jq against the real containers): health of PHP and ML, CORS preflight,
+frontend pages, registration / duplicate / wrong password / login / session, the real model classifying 5 known
+flows (via PHP → Flask), CSV batch with an invalid row and label-based metrics, record listing / filter / details /
+stats, cross-user isolation, delete, logout and token revocation.
+
+**Branching:** `main` (deployed), `develop` (integration), `feature/*` (work branches → PR into `develop` / `main`).
+
+> 📸 Add green-check screenshots of all three workflows here.
+
+---
+
+## 5. AWS EC2 deployment & Ansible
+
+### AWS EC2 deployment
+1. **Launch an instance.** EC2 → *Launch instance* → **Ubuntu Server 24.04 LTS**, type **t3.small**
+   (t2.micro/t3.micro free tier also works; the setup script adds swap), 20 GB disk. Create a key pair
+   (`.pem`) and download it.
+2. **Security group (inbound rules).**
+
+   | Type | Port | Source |
+   |---|---|---|
+   | SSH | 22 | My IP |
+   | HTTP | 80 | 0.0.0.0/0 |
+   | HTTPS | 443 | 0.0.0.0/0 |
+   | Custom TCP | 8080 | 0.0.0.0/0 (PHP API) |
+
+   Port 5000 stays closed: the ML service is internal to the Docker network.
+3. **Install and start.** Either paste [deploy/aws/ec2-setup.sh](deploy/aws/ec2-setup.sh) into *Advanced details → User data*
+   at launch, or after launch:
+   ```bash
+   ssh -i your-key.pem ubuntu@<EC2_PUBLIC_IP>
+   curl -fsSL https://raw.githubusercontent.com/Abdulahad-809/ids-dev-ops/main/deploy/aws/ec2-setup.sh | sudo bash
+   ```
+   It installs Docker + Compose, clones this repo, sets `CORS_ALLOWED_ORIGINS` to the public IP and runs
+   `docker compose up -d --build`.
+4. **Verify.** Open `http://<EC2_PUBLIC_IP>/` and `http://<EC2_PUBLIC_IP>:8080/api/health`.
+5. **Continuous deployment (optional).** In the repository's *Settings → Secrets and variables → Actions*, add
+   `EC2_HOST` (public IP), `EC2_USER` (`ubuntu`) and `EC2_SSH_KEY` (contents of the `.pem`). Every green push
+   to `main` then redeploys. Until these secrets exist, the deploy job is skipped.
+
+> 📸 Add: instance details, security-group inbound rules, the live site in a browser.
+
+### Ansible (container configuration management)
+[ansible/inventory.ini](ansible/inventory.ini) targets all three running containers through the
+`community.docker.docker` connection plugin. [ansible/install_monitoring.yml](ansible/install_monitoring.yml)
+idempotently installs and verifies **htop, curl and net-tools** in each one (apt on Debian images, apk on Alpine).
+```bash
+bash ansible/run.sh        # works on Windows (Git Bash + Docker Desktop), Linux and EC2
+```
+Run it twice: the second recap shows `changed=0` for every container. See [ansible/README.md](ansible/README.md).
+
+> 📸 Add the playbook's terminal output (or the `ansible-logs` artifact from the Integration & E2E run).
+
+---
+
+## 6. Research manuscript
+The LaTeX source and compiled PDF go in [`paper/`](paper/) (to be added).
+
+---
+
+## Repository layout
+```
+ids-dev-ops/
+├── backend-php/            PHP 8.3 API: Composer, PHPUnit, PHPStan, Dockerfile, .dockerignore
+├── ml-service/             Python Flask inference service + trained model (.pkl), Dockerfile
+├── frontend/               Next.js + TypeScript UI: ESLint, Vitest, Dockerfile (nginx)
+├── dataset/                Sample data, subset script, data dictionary
+├── notebooks/              Training notebook (Colab)
+├── output/                 Recorded model metrics
+├── ansible/                inventory.ini + install_monitoring.yml
+├── deploy/aws/             EC2 setup script and notes
+├── tests/e2e/              Full-stack E2E test script
+├── .github/workflows/      backend-ci.yml · frontend-ci.yml · integration-e2e.yml
+├── compose.yaml            3 services on a custom bridge network
+├── .env.example            Environment template
+└── push.ps1                Commit + push helper
+```
 
 ## Limitations
-- Binary detection only: it does not name the attack type.
-- Recall is 0.83, so roughly 1 in 6 attack flows in the test set were missed.
-- The example flows in the dashboard are synthetic, shaped after CICIDS traffic patterns, and are for demonstration.
-- Detection statistics are kept in memory and reset when the server restarts (on Pages, when the page reloads).
-
-## Contributors
-- Original author: Abdulahad-809
-- Collaborator: _add your partner's name_
+- Binary detection only (attack vs benign), not the attack type.
+- Recall 0.83: about 1 in 6 attack flows in the test set are missed.
+- The dashboard's example flows are synthetic, shaped after CICIDS traffic patterns.
+- SQLite suits a single EC2 instance. Several backend replicas would need a shared database.
