@@ -184,6 +184,14 @@ stats, cross-user isolation, delete, logout and token revocation.
    `EC2_HOST` (public IP), `EC2_USER` (`ubuntu`) and `EC2_SSH_KEY` (contents of the `.pem`). Every green push
    to `main` then redeploys. Until these secrets exist, the deploy job is skipped.
 
+**Current deployment** (Ubuntu 24.04 LTS, region `ap-southeast-2`; all 34 E2E checks passed against it on 21 Dec 2026):
+
+- Frontend: http://13.236.188.132/
+- API health: http://13.236.188.132:8080/api/health
+
+The public IP changes if the instance is stopped and started, unless an Elastic IP is attached. Update these links
+and `CORS_ALLOWED_ORIGINS` in the server's `.env` if that happens.
+
 > 📸 Add: instance details, security-group inbound rules, the live site in a browser.
 
 ### Ansible (container configuration management)
